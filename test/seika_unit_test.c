@@ -5,6 +5,7 @@
 #include <seika/data_structures/array_list.h>
 #include <seika/data_structures/hash_map.h>
 #include <seika/data_structures/spatial_hash_map.h>
+#include <seika/input/input.h>
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -18,6 +19,7 @@ void seika_string_test(void);
 void seika_string_enhanced_test(void);
 void seika_spatial_hash_map_test(void);
 void seika_spatial_hash_map_tall_object_overlap_test(void);
+void seika_input_touch_test(void);
 
 int32 main(int32 argv, char** args) {
     UNITY_BEGIN();
@@ -30,6 +32,7 @@ int32 main(int32 argv, char** args) {
     RUN_TEST(seika_string_enhanced_test);
     RUN_TEST(seika_spatial_hash_map_test);
     RUN_TEST(seika_spatial_hash_map_tall_object_overlap_test);
+    RUN_TEST(seika_input_touch_test);
     return UNITY_END();
 }
 
@@ -807,4 +810,41 @@ void seika_spatial_hash_map_tall_object_overlap_test(void) {
     TEST_ASSERT_EQUAL_UINT(1, result.collisions[0]);
 
     ska_spatial_hash_map_destroy(map);
+}
+
+// Fingers come and go by id; a lifted one stays for the frame it lifted in, so a quick tap is seen
+void seika_input_touch_test(void) {
+    SkaTouch touches[SKA_INPUT_MAX_TOUCHES];
+    ska_input_register_touch_release_all();
+    ska_input_new_frame();
+    TEST_ASSERT_EQUAL_UINT(0, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+
+    ska_input_register_touch(7, (SkaVector2i){ 10, 20 });
+    ska_input_register_touch(3, (SkaVector2i){ 300, 40 });
+    TEST_ASSERT_EQUAL_UINT(2, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+    TEST_ASSERT_EQUAL_INT(7, touches[0].id);
+    TEST_ASSERT_EQUAL_INT(3, touches[1].id);
+
+    // a move updates the finger in place
+    ska_input_register_touch(7, (SkaVector2i){ 15, 25 });
+    ska_input_new_frame();
+    TEST_ASSERT_EQUAL_UINT(2, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+    TEST_ASSERT_EQUAL_INT(15, touches[0].position.x);
+    TEST_ASSERT_FALSE(touches[0].released);
+
+    // lifted: still there this frame, gone after it
+    ska_input_register_touch_release(7);
+    TEST_ASSERT_EQUAL_UINT(2, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+    TEST_ASSERT_TRUE(touches[0].released);
+    ska_input_new_frame();
+    TEST_ASSERT_EQUAL_UINT(1, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+    TEST_ASSERT_EQUAL_INT(3, touches[0].id);
+
+    // a tap that goes down and up inside one frame
+    ska_input_register_touch(9, (SkaVector2i){ 1, 1 });
+    ska_input_register_touch_release(9);
+    TEST_ASSERT_EQUAL_UINT(2, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
+    ska_input_register_touch_release_all();
+    ska_input_new_frame();
+    TEST_ASSERT_EQUAL_UINT(0, ska_input_get_touches(touches, SKA_INPUT_MAX_TOUCHES));
 }

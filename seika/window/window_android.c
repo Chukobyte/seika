@@ -152,7 +152,39 @@ static void touch_move_mouse(f32 x, f32 y) {
     ska_input_register_mouse_move_event((SkaVector2i){ (int32)x, (int32)y });
 }
 
+// Every finger, for multi-touch controls (a virtual stick held while another finger taps buttons)
+static void track_touches(const AInputEvent* event) {
+    const int32_t raw = AMotionEvent_getAction(event);
+    const int32_t action = raw & AMOTION_EVENT_ACTION_MASK;
+    const size_t index = (size_t)((raw & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+    const size_t count = AMotionEvent_getPointerCount(event);
+    switch (action) {
+        case AMOTION_EVENT_ACTION_DOWN:
+        case AMOTION_EVENT_ACTION_POINTER_DOWN:
+        case AMOTION_EVENT_ACTION_MOVE:
+            for (size_t i = 0; i < count; i++) {
+                ska_input_register_touch(AMotionEvent_getPointerId(event, i),
+                    (SkaVector2i){ (int32)AMotionEvent_getX(event, i), (int32)AMotionEvent_getY(event, i) });
+            }
+            break;
+        case AMOTION_EVENT_ACTION_UP:
+        case AMOTION_EVENT_ACTION_POINTER_UP:
+            if (index < count) {
+                ska_input_register_touch(AMotionEvent_getPointerId(event, index),
+                    (SkaVector2i){ (int32)AMotionEvent_getX(event, index), (int32)AMotionEvent_getY(event, index) });
+                ska_input_register_touch_release(AMotionEvent_getPointerId(event, index));
+            }
+            break;
+        case AMOTION_EVENT_ACTION_CANCEL:
+            ska_input_register_touch_release_all();
+            break;
+        default:
+            break;
+    }
+}
+
 static void handle_touch(const AInputEvent* event) {
+    track_touches(event);
     const int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
     const f32 x = AMotionEvent_getX(event, 0);
     const f32 y = AMotionEvent_getY(event, 0);
@@ -430,6 +462,7 @@ void ska_win_process_events(SkaWindow* window) {
         // a finger that was down when the app left never sends its UP
         touch.down = false;
         touch_move_mouse(-10000.0f, -10000.0f);
+        ska_input_register_touch_release_all();
 #endif
     }
     if (android_data.app->destroyRequested != 0) {

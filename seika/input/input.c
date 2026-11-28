@@ -49,6 +49,8 @@ typedef struct SkaInputState {
 
 static SkaInputState input_state = DEFAULT_INPUT_STATE;
 static SkaMouse global_mouse = {0};
+static SkaTouch global_touches[SKA_INPUT_MAX_TOUCHES];
+static usize global_touch_count = 0;
 static bool is_input_active = false;
 
 static SkaInputKey get_axis_direction_key(SkaInputKey axis2_d_key, f32 axis_value);
@@ -401,6 +403,41 @@ SkaVector2 ska_input_get_axis_input(SkaInputAxis axis, SkaInputDeviceIndex devic
     return (SkaVector2) { .x = x_key_state->strength, .y = y_key_state->strength };
 }
 
+void ska_input_register_touch(int32 id, SkaVector2i position) {
+    for (usize i = 0; i < global_touch_count; i++) {
+        if (global_touches[i].id == id) {
+            global_touches[i].position = position;
+            global_touches[i].released = false;
+            return;
+        }
+    }
+    if (global_touch_count < SKA_INPUT_MAX_TOUCHES) {
+        global_touches[global_touch_count++] = (SkaTouch){ .id = id, .position = position, .released = false };
+    }
+}
+
+void ska_input_register_touch_release(int32 id) {
+    for (usize i = 0; i < global_touch_count; i++) {
+        if (global_touches[i].id == id) {
+            global_touches[i].released = true;
+        }
+    }
+}
+
+void ska_input_register_touch_release_all(void) {
+    for (usize i = 0; i < global_touch_count; i++) {
+        global_touches[i].released = true;
+    }
+}
+
+usize ska_input_get_touches(SkaTouch* out, usize max) {
+    const usize count = global_touch_count < max ? global_touch_count : max;
+    for (usize i = 0; i < count; i++) {
+        out[i] = global_touches[i];
+    }
+    return count;
+}
+
 SkaMouse* ska_input_get_mouse() {
     return &global_mouse;
 }
@@ -520,6 +557,14 @@ void ska_input_new_frame() {
     input_state.cleanup_key_state_just_pressed_count = 0;
     input_state.cleanup_key_state_just_released_count = 0;
     global_mouse.scroll = (SkaVector2){ 0.0f, 0.0f };
+    // fingers lifted last frame have been seen; drop them
+    usize kept = 0;
+    for (usize i = 0; i < global_touch_count; i++) {
+        if (!global_touches[i].released) {
+            global_touches[kept++] = global_touches[i];
+        }
+    }
+    global_touch_count = kept;
 }
 
 void ska_input_reset_gamepad(SkaInputDeviceIndex device_index) {

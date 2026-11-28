@@ -242,6 +242,17 @@ typedef struct SkaMouse {
     SkaVector2 scroll; // wheel notches accumulated since the last ska_input_new_frame (+x = right, +y = up)
 } SkaMouse;
 
+// A finger on a touch screen (Android), by the platform's pointer id, in window pixels. A finger
+// lifted this frame is still listed with 'released' set, so a tap shorter than a frame is seen; it's
+// gone after the next ska_input_new_frame.
+#define SKA_INPUT_MAX_TOUCHES 10
+
+typedef struct SkaTouch {
+    int32 id;
+    SkaVector2i position;
+    bool released;
+} SkaTouch;
+
 typedef struct SkaInputEvent {
     SkaInputSourceType source_type;
     SkaInputInteractionStatus interaction_status;
@@ -287,6 +298,13 @@ f32 ska_input_get_key_strength(SkaInputKey key, SkaInputDeviceIndex device_index
 SkaVector2 ska_input_get_axis_input(SkaInputAxis axis, SkaInputDeviceIndex device_index);
 
 SkaMouse* ska_input_get_mouse();
+
+// Touches: down or moved (a new id is added), lifted, or all lifted (a cancelled gesture)
+void ska_input_register_touch(int32 id, SkaVector2i position);
+void ska_input_register_touch_release(int32 id);
+void ska_input_register_touch_release_all(void);
+// Copies up to 'max' of the frame's touches into 'out' (oldest finger first); returns how many
+usize ska_input_get_touches(SkaTouch* out, usize max);
 
 // Input Action
 SkaInputActionHandle ska_input_add_input_action(const char* action_name, const SkaInputActionValue* action_values, SkaInputDeviceIndex device_index);
