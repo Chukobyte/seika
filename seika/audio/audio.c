@@ -94,11 +94,15 @@ SkaAudioSource *ska_audio_load_audio_source_wav(const char *file_name) {
       return NULL;
     }
 
+    // miniaudio's order is (in, &in_count, out, &out_count). These were swapped, which resampled
+    // the uninitialized output buffer into the source and then kept that buffer: whenever the
+    // device rate wasn't the file's, sounds played as stale heap memory (often the freed file
+    // itself, header and all: unresampled, so too high, with a click at the start) or silence.
     ma_uint64 in_frames = input_frame_count;
     ma_uint64 out_frames = output_frame_count;
-    if (ma_data_converter_process_pcm_frames(&converter, resampled_samples,
-                                             &out_frames, samples,
-                                             &in_frames) != MA_SUCCESS) {
+    if (ma_data_converter_process_pcm_frames(&converter, samples, &in_frames,
+                                             resampled_samples,
+                                             &out_frames) != MA_SUCCESS) {
       ska_logger_error("Data conversion failed for audio file '%s'!",
                        file_name);
       SKA_FREE(samples);

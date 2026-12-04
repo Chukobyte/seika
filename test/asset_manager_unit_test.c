@@ -62,12 +62,57 @@ void seika_asset_manager_pointer_survives_growth_test(void) {
     ska_asset_manager_finalize();
     remove(WAV_PATH);
 }
+
+// A 44.1 kHz ramp loaded for a 48 kHz device comes out resampled: longer by 48000/44100, same
+// shape. The converter's in/out arguments were once swapped, which kept an unwritten buffer.
+#define RAMP_FRAMES 441
+#define RAMP_STEP 50
+void seika_audio_wav_resampled_to_device_rate_test(void) {
+    const char* path = "audio_resample_unit_test.wav";
+    FILE* file = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL(file);
+    fputs("RIFF", file);
+    write_u32(file, 36 + RAMP_FRAMES * 2);
+    fputs("WAVEfmt ", file);
+    write_u32(file, 16);
+    write_u16(file, 1);
+    write_u16(file, 1);
+    write_u32(file, 44100);
+    write_u32(file, 44100 * 2);
+    write_u16(file, 2);
+    write_u16(file, 16);
+    fputs("data", file);
+    write_u32(file, RAMP_FRAMES * 2);
+    for (uint32 i = 0; i < RAMP_FRAMES; i++) {
+        write_u16(file, i * RAMP_STEP);
+    }
+    fclose(file);
+
+    const uint32 old_rate = ska_audio_get_wav_sample_rate();
+    ska_audio_set_wav_sample_rate(48000);
+    SkaAudioSource* source = ska_audio_load_audio_source_wav(path);
+    ska_audio_set_wav_sample_rate(old_rate);
+    remove(path);
+
+    TEST_ASSERT_NOT_NULL(source);
+    TEST_ASSERT_EQUAL_INT(48000, source->sample_rate);
+    TEST_ASSERT_EQUAL_INT(1, source->channels);
+    TEST_ASSERT_INT_WITHIN(1, RAMP_FRAMES * 48000 / 44100, source->sample_count);
+    // Mid-ramp, output frame k sits at input time k * 44100 / 48000 (the low-pass adds a little lag)
+    const int16* samples = (const int16*)source->samples;
+    for (int32 k = 100; k <= 400; k += 100) {
+        const int32 expected = (int32)((f64)k * 44100.0 / 48000.0 * RAMP_STEP);
+        TEST_ASSERT_INT_WITHIN(RAMP_STEP * 3, expected, samples[k]);
+    }
+    ska_audio_delete_audio_source_wav(source);
+}
 #endif
 
 int main(void) {
     UNITY_BEGIN();
 #if SKA_AUDIO
     RUN_TEST(seika_asset_manager_pointer_survives_growth_test);
+    RUN_TEST(seika_audio_wav_resampled_to_device_rate_test);
 #endif
     return UNITY_END();
 }
