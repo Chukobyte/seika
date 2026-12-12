@@ -52,9 +52,18 @@ void ska_mem_arena_allocator_free(SkaAllocator* allocator, void* memory);
 // Memory layout per allocation:
 //   [ usize size (SKA_ARENA_CR_HEADER_SIZE bytes) ][ data ... ]
 //
+// It grows: memory comes in blocks of block_size (or one as big as a bigger
+// request), a new one added whenever the current one is full, so it never
+// runs out and a pointer it gave out never moves. A reallocation of the last
+// allocation in the current block grows or shrinks it in place.
+//
 // free() is a no-op; call ska_mem_arena_copy_realloc_reset() to reclaim all
-// memory at once, or ska_mem_arena_copy_realloc_deinit() to destroy the arena.
+// memory at once (keeping the first block), or ska_mem_arena_copy_realloc_deinit()
+// to destroy the arena.
 
-SkaAllocator ska_mem_arena_copy_realloc_init(usize capacity);
+SkaAllocator ska_mem_arena_copy_realloc_init(usize block_size);
 void         ska_mem_arena_copy_realloc_deinit(SkaAllocator allocator);
 void         ska_mem_arena_copy_realloc_reset(SkaAllocator* allocator);
+// Bytes handed out (headers and padding included) and bytes of block capacity held.
+usize        ska_mem_arena_copy_realloc_get_used(SkaAllocator allocator);
+usize        ska_mem_arena_copy_realloc_get_reserved(SkaAllocator allocator);

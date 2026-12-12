@@ -11,6 +11,7 @@ void setUp(void) {}
 void tearDown(void) {}
 
 void seika_arena_allocator_test(void);
+void seika_copy_realloc_arena_test(void);
 void seika_allocator_interface_test(void);
 void seika_pool_allocator_test(void);
 void seika_array_list_test(void);
@@ -24,6 +25,7 @@ void seika_input_touch_test(void);
 int32 main(int32 argv, char** args) {
     UNITY_BEGIN();
     RUN_TEST(seika_arena_allocator_test);
+    RUN_TEST(seika_copy_realloc_arena_test);
     RUN_TEST(seika_allocator_interface_test);
     RUN_TEST(seika_pool_allocator_test);
     RUN_TEST(seika_array_list_test);
@@ -63,6 +65,59 @@ void seika_arena_allocator_test(void) {
 
     // Cleanup
     ska_arena_deinit(arena);
+}
+
+void seika_copy_realloc_arena_test(void) {
+    SkaAllocator alloc = ska_mem_arena_copy_realloc_init(256);
+    TEST_ASSERT_EQUAL_UINT(256, ska_mem_arena_copy_realloc_get_reserved(alloc));
+
+    // Far past the first block: it grows, and what it gave out stays put.
+    int32* nums[200];
+    for (int32 i = 0; i < 200; i++) {
+        nums[i] = (int32*)alloc.allocate(&alloc, sizeof(int32) * 4);
+        TEST_ASSERT_NOT_NULL(nums[i]);
+        TEST_ASSERT_EQUAL_UINT(0, (usize)nums[i] & 7u);
+        nums[i][0] = i;
+        nums[i][3] = -i;
+    }
+    for (int32 i = 0; i < 200; i++) {
+        TEST_ASSERT_EQUAL_INT32(i, nums[i][0]);
+        TEST_ASSERT_EQUAL_INT32(-i, nums[i][3]);
+    }
+    TEST_ASSERT_TRUE(ska_mem_arena_copy_realloc_get_reserved(alloc) > 256);
+
+    // A request bigger than a block gets a block of its own.
+    char* big = (char*)alloc.allocate_zeroed(&alloc, 4096);
+    TEST_ASSERT_NOT_NULL(big);
+    TEST_ASSERT_EQUAL_INT8(0, big[4095]);
+    big[4095] = 7;
+
+    // The last allocation grows in place; an earlier one is copied.
+    int32* grow = (int32*)alloc.allocate(&alloc, sizeof(int32) * 2);
+    grow[0] = 11;
+    grow[1] = 22;
+    const usize used = ska_mem_arena_copy_realloc_get_used(alloc);
+    int32* grown = (int32*)alloc.reallocate(&alloc, grow, sizeof(int32) * 6);
+    TEST_ASSERT_EQUAL_PTR(grow, grown);
+    TEST_ASSERT_EQUAL_UINT(used + sizeof(int32) * 4, ska_mem_arena_copy_realloc_get_used(alloc));
+    int32* moved = (int32*)alloc.reallocate(&alloc, nums[0], sizeof(int32) * 8);
+    TEST_ASSERT_TRUE(moved != nums[0]);
+    TEST_ASSERT_EQUAL_INT32(0, moved[0]);
+    TEST_ASSERT_EQUAL_INT32(0, moved[3]);
+    TEST_ASSERT_EQUAL_INT32(11, grown[0]);
+    TEST_ASSERT_EQUAL_INT32(22, grown[1]);
+    TEST_ASSERT_EQUAL_INT8(7, big[4095]);
+
+    // A reset keeps the first block only.
+    ska_mem_arena_copy_realloc_reset(&alloc);
+    TEST_ASSERT_EQUAL_UINT(0, ska_mem_arena_copy_realloc_get_used(alloc));
+    TEST_ASSERT_EQUAL_UINT(256, ska_mem_arena_copy_realloc_get_reserved(alloc));
+    int32* again = (int32*)alloc.allocate(&alloc, sizeof(int32));
+    TEST_ASSERT_NOT_NULL(again);
+    *again = 5;
+    TEST_ASSERT_EQUAL_INT32(5, *again);
+
+    ska_mem_arena_copy_realloc_deinit(alloc);
 }
 
 void seika_allocator_interface_test(void) {
