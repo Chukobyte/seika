@@ -347,8 +347,12 @@ void renderer_batching_draw_sprites(SpriteBatchItem items[], usize sprite_count)
         const usize chunk_count = SKA_MATH_MIN(sprite_count - chunk_start, (usize)MAX_SPRITES_PER_DRAW);
         for (usize n = 0; n < chunk_count; n++) {
             SpriteBatchItem* item = &items[chunk_start + n];
+            // The program this item draws with: the model matrices below go to it, not to the
+            // default sprite shader (uniform locations aren't shared between programs)
+            SkaShader* item_shader = sprite_shader;
             if (item->shader_instance != NULL) {
-                ska_shader_use(item->shader_instance->shader);
+                item_shader = item->shader_instance->shader;
+                ska_shader_use(item_shader);
                 ska_renderer_set_shader_instance_params(item->shader_instance);
             } else {
                 ska_shader_use(sprite_shader);
@@ -363,7 +367,7 @@ void renderer_batching_draw_sprites(SpriteBatchItem items[], usize sprite_count)
             // concat CRE_MODELS[] string for uniform param
             char models_buffer[24];
             sprintf(models_buffer, "CRE_MODELS[%zu]", n);
-            ska_shader_set_mat4_float(sprite_shader, models_buffer, &item->transform2_d.model);
+            ska_shader_set_mat4_float(item_shader, models_buffer, &item->transform2_d.model);
 
             // Loop over vertices
             for (int32 j = 0; j < NUMBER_OF_VERTICES; j++) {

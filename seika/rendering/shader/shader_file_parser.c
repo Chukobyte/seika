@@ -19,11 +19,21 @@ sprintf((RESULT).error_message, (FMT), ##__VA_ARGS__);                 \
 SKA_FREE((SOURCE));                                                \
 return (RESULT);
 
+// The longest shader source accepted. The buffers below are sized from it: a function or body is
+// part of the source, every uniform declaration fits in SHADER_FILE_UNIFORMS_MAX, and a full
+// vertex/fragment source is the base text plus those.
+#define SHADER_FILE_SOURCE_MAX 8192
+#define SHADER_FILE_FUNCTION_MAX (SHADER_FILE_SOURCE_MAX + 64)
+#define SHADER_FILE_UNIFORMS_MAX 2048
+#define SHADER_FILE_FULL_SOURCE_MAX (SHADER_FILE_SOURCE_MAX * 2)
+#define SHADER_FILE_MAX_UNIFORMS 32
+#define SHADER_FILE_MAX_FUNCTIONS 32
+
 static char* shader_file_parse_data_get_full_uniforms_source(SkaShaderFileParseData* parse_data) {
   if (parse_data->uniform_count == 0) {
     return NULL;
   }
-    char uniforms_buffer[1024];
+    char uniforms_buffer[SHADER_FILE_UNIFORMS_MAX];
     uniforms_buffer[0] = '\0';
     for (usize i = 0; i < parse_data->uniform_count; i++) {
       ska_strcat(uniforms_buffer, "uniform ");
@@ -65,7 +75,7 @@ char* shader_file_parse_data_get_full_functions_source(SkaShaderFileParseData* p
   if (parse_data->function_count == 0) {
     return NULL;
   }
-    char functions_buffer[4096];
+    char functions_buffer[SHADER_FILE_FUNCTION_MAX];
     functions_buffer[0] = '\0';
     for (usize i = 0; i < parse_data->function_count; i++) {
       ska_strcat(functions_buffer,
@@ -150,7 +160,7 @@ bool shader_file_find_next_uniform_default_value(char** shader_source, char* tok
 SkaShaderFileParserFunction shader_file_find_next_function(char** shader_source, const char* function_return_type) {
   SkaShaderFileParserFunction parsed_function = {.name = NULL,
                                                  .full_function_source = NULL};
-  char shader_function_buffer[1024];
+  char shader_function_buffer[SHADER_FILE_FUNCTION_MAX];
   ska_strcpy(shader_function_buffer, function_return_type);
   ska_strcat(shader_function_buffer, " ");
   usize buffer_index = strlen(shader_function_buffer);
@@ -194,7 +204,7 @@ SkaShaderFileParserFunction shader_file_find_next_function(char** shader_source,
 
 // Should have a valid function at this point...
 char* shader_file_parse_function_body(const char* function_source) {
-    char shader_function_buffer[1024];
+    char shader_function_buffer[SHADER_FILE_FUNCTION_MAX];
     shader_function_buffer[0] = '\0';
     ska_strcpy(shader_function_buffer, function_source);
     unsigned int function_buffer_index = 0;
@@ -203,7 +213,7 @@ char* shader_file_parse_function_body(const char* function_source) {
     while (current_token != '{') {
         current_token = shader_function_buffer[++function_buffer_index];
     }
-    char function_body_buffer[1024];
+    char function_body_buffer[SHADER_FILE_FUNCTION_MAX];
     unsigned int function_body_index = 0;
     current_token = shader_function_buffer[++function_buffer_index];
     // Return NULL if an empty function with (with no newlines at least)
@@ -328,6 +338,10 @@ SEShaderFileParseBaseText shader_file_get_base_shader_text(SkaShaderInstanceType
 // TODO: Check to make sure memory is cleaned up on errors
 SkaShaderFileParseResult ska_shader_file_parser_parse_shader(const char* shader_source) {
   SkaShaderFileParseResult result = {.error_message = {0}};
+  if (strlen(shader_source) > SHADER_FILE_SOURCE_MAX) {
+    sprintf(result.error_message, "Shader source is longer than %d characters!", SHADER_FILE_SOURCE_MAX);
+    return result;
+  }
   char *original_source = ska_strdup(shader_source);
   char *current_source = original_source;
   char shader_token[32];
@@ -363,6 +377,9 @@ SkaShaderFileParseResult ska_shader_file_parser_parse_shader(const char* shader_
     while (shader_file_find_next_token(&current_source, shader_token, &is_semicolon_found)) {
         // UNIFORM VARIABLE
         if (strcmp(shader_token, "uniform") == 0) {
+            if (result.parse_data.uniform_count >= SHADER_FILE_MAX_UNIFORMS) {
+                SHADER_FILE_PARSER_ERROR_FMT_RETURN(result, original_source, "More than %d uniforms!", SHADER_FILE_MAX_UNIFORMS);
+            }
 //            printf("Parsing shader uniform variable\n");
             SkaShaderParam shader_uniform;
             // Parse uniform type
@@ -482,6 +499,9 @@ SkaShaderFileParseResult ska_shader_file_parser_parse_shader(const char* shader_
                 SKA_FREE(parsed_function.name);
                 SKA_FREE(parsed_function.full_function_source);
             } else {
+                if (result.parse_data.function_count >= SHADER_FILE_MAX_FUNCTIONS) {
+                    SHADER_FILE_PARSER_ERROR_FMT_RETURN(result, original_source, "More than %d functions!", SHADER_FILE_MAX_FUNCTIONS);
+                }
                 // Add non vertex and fragment functions to our array
                 result.parse_data.functions[result.parse_data.function_count++] = parsed_function;
             }
@@ -501,7 +521,7 @@ SkaShaderFileParseResult ska_shader_file_parser_parse_shader(const char* shader_
     const usize shader_fragment_body_replace_token_length = strlen(shader_fragment_body_replace_token);
 
     const SEShaderFileParseBaseText shader_base_text = shader_file_get_base_shader_text(result.parse_data.shader_type);
-    char full_shader_buffer[4096];
+    char full_shader_buffer[SHADER_FILE_FULL_SOURCE_MAX];
     // Create vertex source
     ska_strcpy(full_shader_buffer, shader_base_text.vertex);
     if (result.parse_data.vertex_function_source) {
